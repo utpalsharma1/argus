@@ -38,3 +38,4 @@ bench/results/
 
 # Python venv used once for ONNX export
 .venv-export/
+docs/pdf/
