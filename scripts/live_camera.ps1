@@ -36,7 +36,10 @@ param(
     #
     # See what yours supports with:
     #   ffmpeg -f dshow -list_options true -i video="YOUR CAMERA NAME"
-    [string] $InputCodec = "mjpeg"
+    [string] $InputCodec = "mjpeg",
+
+    # Explicit path to ffmpeg.exe, if it lives somewhere unusual.
+    [string] $FfmpegPath = ""
 )
 
 # NOT "Stop". ffmpeg writes ordinary informational output to stderr, and in
@@ -52,14 +55,52 @@ function Bad ($msg) { Write-Host "error: $msg" -ForegroundColor Red }
 # ---------------------------------------------------------------------------
 # Locate ffmpeg
 # ---------------------------------------------------------------------------
-$ffmpeg = (Get-Command ffmpeg -ErrorAction SilentlyContinue).Source
+# A terminal inherits its PATH when it starts, so any window that was already
+# open when ffmpeg was installed will not see it. Rather than telling you to
+# restart your editor, look in the places it actually gets installed.
+function Find-Ffmpeg {
+    # 0. Explicitly told where it is.
+    if ($FfmpegPath -and (Test-Path $FfmpegPath)) { return $FfmpegPath }
+
+    # 1. Already on PATH — the normal case.
+    $cmd = (Get-Command ffmpeg -ErrorAction SilentlyContinue).Source
+    if ($cmd) { return $cmd }
+
+    # 2. Re-read PATH from the registry. This picks up an install that happened
+    #    after this terminal was opened, without needing a restart.
+    $machine = [System.Environment]::GetEnvironmentVariable("Path", "Machine")
+    $user    = [System.Environment]::GetEnvironmentVariable("Path", "User")
+    $env:Path = "$machine;$user"
+
+    $cmd = (Get-Command ffmpeg -ErrorAction SilentlyContinue).Source
+    if ($cmd) { return $cmd }
+
+    # 3. Look directly in the usual install locations.
+    $candidates = @(
+        "$env:LOCALAPPDATA\Microsoft\WinGet\Links\ffmpeg.exe",
+        "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\Gyan.FFmpeg*\*\bin\ffmpeg.exe",
+        "$env:ProgramFiles\ffmpeg\bin\ffmpeg.exe",
+        "$env:ProgramData\chocolatey\bin\ffmpeg.exe",
+        "C:\ffmpeg\bin\ffmpeg.exe"
+    )
+    foreach ($pattern in $candidates) {
+        $hit = Get-Item $pattern -ErrorAction SilentlyContinue |
+               Select-Object -First 1
+        if ($hit) { return $hit.FullName }
+    }
+
+    return $null
+}
+
+$ffmpeg = Find-Ffmpeg
 if (-not $ffmpeg) {
-    Bad "ffmpeg is not on PATH."
+    Bad "Could not find ffmpeg anywhere."
     Write-Host ""
     Write-Host "  Install it with:"
     Write-Host "      winget install --id Gyan.FFmpeg -e"
     Write-Host ""
-    Write-Host "  Then open a NEW terminal (PATH is only picked up by new ones)."
+    Write-Host "  If it is already installed somewhere unusual, point at it:"
+    Write-Host "      .\live_camera.ps1 -FfmpegPath 'C:\path\to\ffmpeg.exe'"
     exit 1
 }
 Info "ffmpeg: $ffmpeg"
