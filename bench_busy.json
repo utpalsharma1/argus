@@ -1,0 +1,5 @@
+[
+  {"streams": 1, "fps_total": 11.7982, "fps_per_stream": 11.7982, "e2e_p50_ms": 64.3046, "e2e_p90_ms": 78.4106, "e2e_p99_ms": 173.333, "detect_p50_ms": 61.194, "drop_rate": 0, "gate_pass_rate": 1},
+  {"streams": 2, "fps_total": 23.5944, "fps_per_stream": 11.7972, "e2e_p50_ms": 66.2883, "e2e_p90_ms": 79.3558, "e2e_p99_ms": 115.714, "detect_p50_ms": 65.6176, "drop_rate": 0, "gate_pass_rate": 1},
+  {"streams": 4, "fps_total": 23.0476, "fps_per_stream": 5.76189, "e2e_p50_ms": 471.894, "e2e_p90_ms": 580.59, "e2e_p99_ms": 866.667, "detect_p50_ms": 92.8063, "drop_rate": 0.495627, "gate_pass_rate": 1}
+]
