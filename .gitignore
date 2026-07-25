@@ -1,0 +1,37 @@
+# Build output
+build/
+build-*/
+out/
+cmake-build-*/
+compile_commands.json
+
+# Models (downloaded via scripts/fetch_models.sh — too big for git)
+models/*.onnx
+models/*.pt
+models/*.bin
+models/*.tflite
+
+# Data: recordings, datasets, exported clips
+data/
+clips/
+recordings/
+*.mp4
+*.mkv
+*.avi
+*.wav
+
+# Local secrets — Telegram bot token etc. NEVER commit this.
+config/argus.json
+config/*.local.json
+.env
+
+# Editor / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Benchmark output
+bench/results/
+*.csv.out

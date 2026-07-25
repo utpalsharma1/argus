@@ -1,0 +1,288 @@
+{
+  "_comment": [
+    "Argus configuration. Copy to config/argus.json and edit.",
+    "",
+    "Every field is optional — anything omitted keeps its built-in default,",
+    "so a minimal config listing only camera URLs is perfectly valid.",
+    "Run `argus --dump-config` to see every default filled in.",
+    "",
+    "Almost every threshold is in SI units: metres, metres per second, seconds.",
+    "That is deliberate. A threshold in pixels only means something on one",
+    "camera at one mounting height; a threshold in m/s means the same thing",
+    "everywhere. Calibrate a camera with `argus_calibrate` and these numbers",
+    "transfer unchanged.",
+    "",
+    "NEVER commit config/argus.json — it may hold your Telegram token.",
+    "Prefer the environment: ARGUS_TELEGRAM_TOKEN, ARGUS_TELEGRAM_CHAT_ID."
+  ],
+
+  "system": {
+    "log_level": "info",
+    "log_file": "",
+
+    "_threads": [
+      "inference_workers: how many frames may be inside a neural network at",
+      "  once, across all cameras. This is the main CPU dial.",
+      "inference_threads: threads ONNX Runtime may use within one inference.",
+      "",
+      "On a 4-core machine, 2 workers x 2 threads = 4 busy cores at peak, which",
+      "leaves decoding fighting for time. 2 x 1 is often faster overall.",
+      "Measure with `argus_bench --scale` rather than guessing."
+    ],
+    "inference_workers": 2,
+    "inference_threads": 2,
+
+    "metrics_port": 9090,
+    "stats_interval_s": 15
+  },
+
+  "motion": {
+    "_comment": [
+      "Cascade rung 1. Runs on every frame at 160x90 greyscale and costs",
+      "well under a millisecond. Its job is to answer 'did anything change?'",
+      "so the expensive stages can be skipped on the ~90% of CCTV footage",
+      "where nothing is happening.",
+      "",
+      "min_area_fraction too low -> sensor noise wakes the detector constantly",
+      "min_area_fraction too high -> distant people are missed",
+      "Watch the 'gate%' column in the status table: 5-25% is healthy."
+    ],
+    "enabled": true,
+    "width": 160,
+    "height": 90,
+    "pixel_threshold": 18,
+    "min_area_fraction": 0.0008,
+    "forced_interval_s": 2.0,
+    "background_learning_rate": 0.02
+  },
+
+  "detector": {
+    "_comment": [
+      "Cascade rung 2. input_size trades accuracy for speed and must be a",
+      "multiple of 32. 416 is roughly 2.4x faster than 640 and loses a little",
+      "accuracy on small distant objects — the right trade on a laptop CPU.",
+      "",
+      "classes_of_interest uses COCO ids: 0 person, 2 car, 43 knife."
+    ],
+    "model_path": "models/yolov8n.onnx",
+    "input_size": 416,
+    "confidence_threshold": 0.35,
+    "nms_iou_threshold": 0.45,
+    "min_box_height_fraction": 0.02,
+    "classes_of_interest": [0],
+    "max_detections": 100
+  },
+
+  "pose": {
+    "_comment": [
+      "Cascade rung 3, and the most expensive. Only runs when the scene",
+      "warrants it — typically well under 1% of frames. Without pose, falls",
+      "and struggle detection degrade but everything else still works."
+    ],
+    "enabled": true,
+    "model_path": "models/yolov8n-pose.onnx",
+    "input_size": 256,
+    "keypoint_threshold": 0.30,
+    "min_people_in_frame": 1,
+    "trigger_proximity_m": 4.0,
+    "min_person_height_px": 80.0
+  },
+
+  "tracker": {
+    "_comment": [
+      "max_age_frames is the occlusion tolerance: how many frames a track",
+      "survives unmatched before deletion. At 12 fps, 30 frames is 2.5",
+      "seconds — enough to walk behind a pillar and keep the same identity.",
+      "min_hits is the false-positive guard: a detection must appear this",
+      "many times in a row before it counts as a person."
+    ],
+    "iou_match_threshold": 0.25,
+    "max_age_frames": 30,
+    "min_hits": 3,
+    "process_noise": 1.0,
+    "measurement_noise": 10.0
+  },
+
+  "rules": {
+    "_comment": [
+      "The interpretable brain. Every threshold below is a physical fact you",
+      "can defend in one sentence, and every alert reports the measurement",
+      "that triggered it.",
+      "",
+      "Reference speeds: stroll 1.2 m/s, brisk walk 1.8, jog 3, run 5,",
+      "sprint 7-9 m/s."
+    ],
+
+    "running_enabled": true,
+    "running_speed_mps": 3.0,
+    "running_sustain_s": 0.6,
+
+    "approach_enabled": true,
+    "approach_closing_speed_mps": 2.0,
+    "approach_trigger_distance_m": 6.0,
+    "approach_min_closing_m": 2.0,
+
+    "fall_enabled": true,
+    "fall_drop_m": 0.7,
+    "fall_window_s": 0.7,
+    "fall_stillness_s": 2.0,
+    "fall_stillness_speed_mps": 0.3,
+
+    "loiter_enabled": true,
+    "loiter_radius_m": 3.0,
+    "loiter_duration_s": 180.0,
+
+    "crowd_enabled": true,
+    "crowd_min_people": 4,
+    "crowd_radius_m": 2.5,
+
+    "erratic_enabled": true,
+    "erratic_limb_speed_mps": 2.5,
+    "erratic_window_s": 1.5,
+    "erratic_min_reversals": 4,
+
+    "tailgate_enabled": true,
+    "tailgate_distance_m": 1.5,
+    "tailgate_duration_s": 3.0,
+
+    "velocity_smoothing_alpha": 0.4,
+    "history_window_s": 10.0
+  },
+
+  "audio": {
+    "_comment": [
+      "Costs roughly 1% of one core per stream and catches what the camera",
+      "cannot see — sound travels around corners, light does not.",
+      "frame_size must be a power of two (FFT requirement).",
+      "Raise noise_floor_dbfs if the site is noisy and you get false events."
+    ],
+    "enabled": true,
+    "sample_rate": 16000,
+    "frame_size": 512,
+    "hop_size": 256,
+    "n_mels": 40,
+    "context_frames": 32,
+    "model_path": "models/audio_events.json",
+    "scream_threshold": 0.65,
+    "glass_threshold": 0.70,
+    "impact_threshold": 0.75,
+    "noise_floor_dbfs": -55.0,
+    "refractory_s": 3.0
+  },
+
+  "fusion": {
+    "_comment": [
+      "Where evidence becomes a decision.",
+      "",
+      "THE MOST IMPORTANT INVARIANT IN THIS FILE:",
+      "clear_threshold MUST be strictly below raise_threshold. The gap is the",
+      "deadband that stops alerts flickering on and off when the score hovers",
+      "at the boundary. Argus refuses to start if you get this wrong.",
+      "",
+      "Too many alerts?  raise `raise_threshold` or lower the signal weights.",
+      "Missing events?   lower `raise_threshold` first, before touching rules."
+    ],
+    "evidence_window_s": 20.0,
+    "evidence_half_life_s": 6.0,
+
+    "night_multiplier": 1.4,
+    "night_from_hour": 21,
+    "night_to_hour": 6,
+
+    "isolation_multiplier": 1.3,
+    "isolation_max_people": 2,
+    "crowd_damping": 0.8,
+    "crowd_damping_min_people": 8,
+
+    "raise_threshold": 0.62,
+    "clear_threshold": 0.38,
+    "raise_sustain_s": 0.5,
+    "cooldown_s": 45.0,
+
+    "severity_medium_at": 0.70,
+    "severity_high_at": 0.82,
+    "severity_critical_at": 0.92
+  },
+
+  "alert": {
+    "_comment": [
+      "preroll_s is why an alert clip shows what happened BEFORE the trigger.",
+      "It costs about 1 MB of RAM per camera, because we buffer compressed",
+      "packets rather than decoded frames.",
+      "",
+      "Leave the token empty here and set ARGUS_TELEGRAM_TOKEN instead."
+    ],
+    "console_enabled": true,
+
+    "telegram_enabled": false,
+    "telegram_bot_token": "",
+    "telegram_chat_id": "",
+
+    "clips_enabled": true,
+    "clip_directory": "clips",
+    "preroll_s": 10.0,
+    "postroll_s": 8.0,
+    "max_clip_storage_gb": 5.0,
+    "min_severity": "medium",
+
+    "webhook_url": ""
+  },
+
+  "streams": [
+    {
+      "_comment": [
+        "Point `url` at the camera's SUBSTREAM, not its main stream. Real IP",
+        "cameras publish a second low-resolution feed specifically for",
+        "analytics; using it instead of the 4K recording stream costs a large",
+        "fraction of your total CPU budget.",
+        "",
+        "Typical substream URLs:",
+        "  Hikvision  rtsp://user:pass@ip:554/Streaming/Channels/102",
+        "  Dahua      rtsp://user:pass@ip:554/cam/realmonitor?channel=1&subtype=1",
+        "  ONVIF      rtsp://user:pass@ip:554/onvif2",
+        "",
+        "No camera yet? Install an IP-camera app on your phone and use the",
+        "RTSP URL it gives you — that is a real network camera and a more",
+        "honest test than a USB webcam. A local .mp4 path also works."
+      ],
+      "id": 0,
+      "name": "front-gate",
+      "url": "data/sample.mp4",
+      "enabled": true,
+      "target_fps": 12,
+      "analysis_width": 640,
+      "reconnect_delay_s": 3.0,
+      "realtime_file_playback": true,
+      "audio_enabled": true,
+
+      "ground_plane": {
+        "_comment": [
+          "Run `argus_calibrate <url>`, click four floor points, and paste",
+          "what it prints here. Until you do, Argus falls back to estimating",
+          "scale from people's height — usable, but far less accurate."
+        ],
+        "enabled": false,
+        "correspondences": [],
+        "max_valid_distance_m": 60.0,
+        "assumed_person_height_m": 1.70
+      },
+
+      "zones": [
+        {
+          "_comment": [
+            "Zones are CONTEXT, not triggers. Leave alert_on_entry false and",
+            "let the zone amplify the threat score instead. 'Someone is in the",
+            "car park' is not an incident; 'someone is running toward another",
+            "person in the car park at 2am' is."
+          ],
+          "name": "loading-bay",
+          "polygon": [[120, 300], [520, 300], [610, 470], [40, 470]],
+          "active_from_hour": 21,
+          "active_to_hour": 6,
+          "threat_multiplier": 1.6,
+          "alert_on_entry": false
+        }
+      ]
+    }
+  ]
+}
