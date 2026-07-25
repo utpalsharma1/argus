@@ -1,0 +1,142 @@
+{
+  "_comment": [
+    "Live webcam config — for testing Argus against yourself in real time.",
+    "",
+    "Start the stream on the WINDOWS side first:",
+    "    powershell -ExecutionPolicy Bypass -File scripts/live_camera.ps1",
+    "",
+    "Then in WSL:",
+    "    ./build/bin/argus -c config/live.json --viewer",
+    "",
+    "Argus treats this exactly like any other network camera. Nothing in the",
+    "codebase knows it is a webcam — it is just a stream URL."
+  ],
+
+  "system": {
+    "log_level": "info",
+    "inference_workers": 2,
+    "inference_threads": 2,
+    "stats_interval_s": 15
+  },
+
+  "motion": {
+    "enabled": true,
+    "width": 160,
+    "height": 90,
+    "pixel_threshold": 18,
+    "min_area_fraction": 0.0008,
+    "forced_interval_s": 2.0,
+    "background_learning_rate": 0.02
+  },
+
+  "detector": {
+    "model_path": "models/yolov8n.onnx",
+    "input_size": 416,
+    "confidence_threshold": 0.35,
+    "nms_iou_threshold": 0.45,
+    "classes_of_interest": [0],
+    "max_detections": 100
+  },
+
+  "pose": {
+    "enabled": true,
+    "model_path": "models/yolov8n-pose.onnx",
+    "input_size": 256,
+    "keypoint_threshold": 0.30,
+    "min_people_in_frame": 1,
+    "trigger_proximity_m": 4.0,
+    "min_person_height_px": 60.0
+  },
+
+  "tracker": {
+    "iou_match_threshold": 0.25,
+    "max_age_frames": 30,
+    "min_hits": 3
+  },
+
+  "rules": {
+    "_comment": [
+      "Thresholds are LOWERED from the defaults, because a webcam on a desk",
+      "sees a couple of metres of floor, not a car park. You cannot run at",
+      "3 m/s in front of your laptop. These are demo values, not site values —",
+      "do not quote numbers measured with this config."
+    ],
+    "running_speed_mps": 1.2,
+    "running_sustain_s": 0.3,
+
+    "approach_closing_speed_mps": 0.8,
+    "approach_trigger_distance_m": 3.0,
+    "approach_min_closing_m": 0.5,
+
+    "fall_drop_m": 0.4,
+    "fall_window_s": 1.0,
+    "fall_stillness_s": 1.5,
+    "fall_stillness_speed_mps": 0.3,
+
+    "loiter_radius_m": 2.0,
+    "loiter_duration_s": 20.0,
+
+    "crowd_min_people": 3,
+    "crowd_radius_m": 2.0,
+
+    "erratic_limb_speed_mps": 1.5,
+    "erratic_window_s": 1.5,
+    "erratic_min_reversals": 3,
+
+    "velocity_smoothing_alpha": 0.4,
+    "history_window_s": 10.0
+  },
+
+  "audio": {
+    "_comment": "The webcam bridge sends video only, so there is nothing to hear.",
+    "enabled": false
+  },
+
+  "fusion": {
+    "_comment": [
+      "raise_threshold lowered so signals are visible while you experiment.",
+      "The deadband to clear_threshold is preserved — that invariant is",
+      "validated at startup and Argus refuses to run without it."
+    ],
+    "raise_threshold": 0.45,
+    "clear_threshold": 0.25,
+    "raise_sustain_s": 0.4,
+    "cooldown_s": 10.0,
+    "night_multiplier": 1.0,
+    "isolation_multiplier": 1.0
+  },
+
+  "alert": {
+    "console_enabled": true,
+    "telegram_enabled": false,
+    "clips_enabled": true,
+    "clip_directory": "clips",
+    "preroll_s": 8.0,
+    "min_severity": "low"
+  },
+
+  "streams": [
+    {
+      "id": 0,
+      "name": "laptop-cam",
+      "url": "udp://0.0.0.0:5000?fifo_size=1000000&overrun_nonfatal=1",
+      "enabled": true,
+      "target_fps": 12,
+      "analysis_width": 640,
+      "reconnect_delay_s": 2.0,
+      "audio_enabled": false,
+      "ground_plane": {
+        "_comment": [
+          "Uncalibrated, so speeds come from the height fallback: it assumes a",
+          "1.70 m person and derives scale from bounding-box height. Sitting at",
+          "a desk that assumption is wrong, so treat the m/s readings as",
+          "indicative only. Calibrate properly with argus_calibrate if you mount",
+          "the camera somewhere it can see a floor."
+        ],
+        "enabled": false,
+        "assumed_person_height_m": 1.70
+      },
+      "zones": []
+    }
+  ]
+}
