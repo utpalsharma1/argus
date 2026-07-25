@@ -1,0 +1,90 @@
+{
+  "_comment": [
+    "Demo config: one camera, Telegram alerting on.",
+    "",
+    "The bot token is NOT in this file and must never be. It comes from the",
+    "environment, so this config is safe to commit and safe to show on a",
+    "screen during an interview:",
+    "",
+    "    export ARGUS_TELEGRAM_TOKEN=...",
+    "    export ARGUS_TELEGRAM_CHAT_ID=...",
+    "    ./build/bin/argus -c config/demo_alert.json",
+    "",
+    "Argus checks the credentials at startup rather than discovering they are",
+    "wrong during the first real incident."
+  ],
+
+  "system": {
+    "log_level": "info",
+    "inference_workers": 2,
+    "inference_threads": 2,
+    "stats_interval_s": 0
+  },
+
+  "motion": { "enabled": true, "min_area_fraction": 0.0008 },
+
+  "detector": {
+    "model_path": "models/yolov8n.onnx",
+    "input_size": 416,
+    "confidence_threshold": 0.30,
+    "classes_of_interest": [0]
+  },
+
+  "pose": {
+    "enabled": true,
+    "model_path": "models/yolov8n-pose.onnx",
+    "input_size": 256,
+    "min_person_height_px": 60.0
+  },
+
+  "tracker": { "iou_match_threshold": 0.22, "max_age_frames": 24, "min_hits": 3 },
+
+  "rules": {
+    "running_speed_mps": 2.2,
+    "running_sustain_s": 0.4,
+    "approach_closing_speed_mps": 1.2,
+    "approach_trigger_distance_m": 8.0,
+    "approach_min_closing_m": 1.0,
+    "approach_min_track_age_s": 1.0,
+    "approach_max_closing_mps": 9.0,
+    "loiter_duration_s": 6.0,
+    "crowd_min_people": 4,
+    "crowd_convergence_mps": 0.4,
+    "history_window_s": 10.0
+  },
+
+  "audio": { "enabled": true, "noise_floor_dbfs": -50.0 },
+
+  "fusion": {
+    "raise_threshold": 0.50,
+    "clear_threshold": 0.28,
+    "raise_sustain_s": 0.4,
+    "cooldown_s": 30.0,
+    "night_multiplier": 1.0,
+    "isolation_multiplier": 1.2
+  },
+
+  "alert": {
+    "console_enabled": true,
+    "telegram_enabled": true,
+    "clips_enabled": true,
+    "clip_directory": "clips",
+    "preroll_s": 6.0,
+    "min_severity": "low"
+  },
+
+  "streams": [
+    {
+      "id": 0,
+      "name": "car-park",
+      "url": "data/test_footage/approach.mp4",
+      "enabled": true,
+      "target_fps": 12,
+      "analysis_width": 640,
+      "audio_enabled": true,
+      "realtime_file_playback": true,
+      "ground_plane": { "enabled": false, "assumed_person_height_m": 1.70 },
+      "zones": []
+    }
+  ]
+}
