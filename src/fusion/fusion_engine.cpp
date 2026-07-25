@@ -152,10 +152,28 @@ float FusionEngine::compute_score(const SceneContext& ctx, TimePoint now) const 
         score *= static_cast<double>(cfg_.isolation_multiplier);
     }
 
-    // Conversely, a busy scene damps the score. Lots of people moving quickly
-    // is a corridor at end of shift, not an incident.
+    // Conversely, a busy scene damps the score — and it damps PROGRESSIVELY.
+    //
+    // A single flat step was not enough. On test footage of two friends hugging
+    // on a walkway with eighteen other people present, the rapid-approach
+    // signal was entirely genuine — they really did run at each other — and one
+    // multiplication by 0.75 still left the score above the alert threshold.
+    //
+    // The intuition the flat version missed: a crowd is not merely context, it
+    // is *help*. Eighteen witnesses on a bright walkway is a fundamentally
+    // different situation from the same two people alone in a car park, and it
+    // should become progressively less alarming as the crowd grows rather than
+    // falling off a single cliff at six people.
+    //
+    // Raising the damping factor to a power that grows with crowd size does
+    // that smoothly, and the cap stops a very large crowd suppressing
+    // everything entirely — a stabbing in a packed concourse is still a
+    // stabbing.
     if (ctx.people_in_frame >= cfg_.crowd_damping_min_people) {
-        score *= static_cast<double>(cfg_.crowd_damping);
+        const int excess = ctx.people_in_frame - cfg_.crowd_damping_min_people;
+        const double exponent =
+            std::min(1.0 + static_cast<double>(excess) * 0.15, 3.0);
+        score *= std::pow(static_cast<double>(cfg_.crowd_damping), exponent);
     }
 
     if (ctx.in_restricted_zone) {

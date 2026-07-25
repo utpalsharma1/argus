@@ -219,6 +219,20 @@ struct RulesConfig {
     double approach_trigger_distance_m{6.0};
     double approach_min_closing_m{2.0};   ///< total distance that must be closed
 
+    /// Above this, the measurement is not believable and is treated as a
+    /// tracking artifact rather than an event.
+    ///
+    /// Two people sprinting directly at each other close at roughly 14 m/s, so
+    /// this is not a limit on human speed — it is a filter for the case where
+    /// the tracker briefly confused two identities and computed a teleport.
+    /// Without it, one bad frame produces a maximum-strength signal.
+    double approach_max_closing_mps{9.0};
+
+    /// Both tracks must have existed at least this long before their relative
+    /// motion is trusted. A track three frames old has no reliable history to
+    /// difference against, and differencing it produces nonsense.
+    double approach_min_track_age_s{1.0};
+
     // --- Fall --------------------------------------------------------------
     bool   fall_enabled{true};
     double fall_drop_m{0.7};              ///< vertical drop of the body centre
@@ -232,9 +246,16 @@ struct RulesConfig {
     double loiter_duration_s{180.0};      ///< ...for this long
 
     // --- Crowding ----------------------------------------------------------
+    //
+    // Density alone is NOT the signal. A queue, a bus stop and a busy corridor
+    // are all dense, and none of them is an incident. What matters is a group
+    // CLOSING ON one point, so all of the conditions below must hold together.
     bool   crowd_enabled{true};
-    int    crowd_min_people{4};
-    double crowd_radius_m{2.5};
+    int    crowd_min_people{4};        ///< how many within the radius
+    double crowd_radius_m{2.5};        ///< how close counts as "together"
+    double crowd_window_s{3.0};        ///< interval over which convergence is measured
+    double crowd_convergence_mps{0.4}; ///< mean inward speed required
+    double crowd_min_shrink_m{1.0};    ///< and total tightening required
 
     // --- Erratic motion (struggling, flailing) -----------------------------
     bool   erratic_enabled{true};

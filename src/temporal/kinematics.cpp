@@ -204,6 +204,102 @@ ApproachInfo approach_between(const Track& a, const Track& b, double window_s) {
 }
 
 // ---------------------------------------------------------------------------
+// Group convergence
+// ---------------------------------------------------------------------------
+ConvergenceInfo detect_convergence(const std::vector<const Track*>& group,
+                                   double window_s) {
+    ConvergenceInfo info;
+    if (group.size() < 2) {
+        return info;
+    }
+
+    struct Pair {
+        GroundPoint now;
+        GroundPoint before;
+    };
+
+    std::vector<Pair> pts;
+    pts.reserve(group.size());
+
+    for (const auto* t : group) {
+        const auto g_now = t->ground();
+        if (!g_now) {
+            continue;
+        }
+
+        const auto& h = t->history();
+        if (h.empty()) {
+            continue;
+        }
+        const TimePoint now = h.back().at;
+
+        // Oldest observation still inside the window. A track that has not
+        // existed that long is skipped rather than guessed at — a person who
+        // just walked into frame has no "before" to compare against.
+        std::optional<GroundPoint> g_before;
+        for (const auto& obs : h) {
+            if (ms_between(obs.at, now) / 1000.0 <= window_s && obs.ground) {
+                g_before = obs.ground;
+                break;
+            }
+        }
+        if (!g_before) {
+            continue;
+        }
+
+        pts.push_back(Pair{*g_now, *g_before});
+    }
+
+    if (pts.size() < 2) {
+        return info;
+    }
+
+    info.people = static_cast<int>(pts.size());
+
+    auto centroid = [](const std::vector<Pair>& v, bool use_now) {
+        GroundPoint c{0.0, 0.0};
+        for (const auto& p : v) {
+            const GroundPoint& g = use_now ? p.now : p.before;
+            c.x += g.x;
+            c.y += g.y;
+        }
+        c.x /= static_cast<double>(v.size());
+        c.y /= static_cast<double>(v.size());
+        return c;
+    };
+
+    const GroundPoint c_now    = centroid(pts, true);
+    const GroundPoint c_before = centroid(pts, false);
+
+    // The group's "spread": mean distance from its own centre. Using the
+    // centroid rather than every pairwise distance keeps this linear in the
+    // number of people, and gives a number that reads well in an alert —
+    // "the group tightened from 6.2 m to 1.8 m" is a sentence a guard
+    // understands.
+    double spread_now    = 0.0;
+    double spread_before = 0.0;
+    for (const auto& p : pts) {
+        spread_now    += p.now.distance_to(c_now);
+        spread_before += p.before.distance_to(c_before);
+    }
+    spread_now    /= static_cast<double>(pts.size());
+    spread_before /= static_cast<double>(pts.size());
+
+    info.spread_now_m    = spread_now;
+    info.spread_before_m = spread_before;
+    info.shrink_m        = spread_before - spread_now;
+
+    // Average inward speed. A group milling about at random averages near zero
+    // however dense it is; a group closing on one point does not.
+    if (window_s > 0.05) {
+        info.mean_inward_speed_mps = info.shrink_m / window_s;
+    }
+
+    info.valid = true;
+    return info;
+}
+
+// ---------------------------------------------------------------------------
 // Falls
 // ---------------------------------------------------------------------------
 double FallEvidence::confidence(double required_drop_m,

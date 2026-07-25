@@ -73,6 +73,36 @@ struct ApproachInfo {
                                             double window_s);
 
 // ---------------------------------------------------------------------------
+// Group convergence
+// ---------------------------------------------------------------------------
+
+struct ConvergenceInfo {
+    int    people{0};
+    double spread_now_m{0.0};        ///< mean distance from the group's centre
+    double spread_before_m{0.0};     ///< the same, `window_s` ago
+    double shrink_m{0.0};            ///< positive = the group is tightening
+    double mean_inward_speed_mps{0.0};
+    bool   valid{false};
+};
+
+/// Is this group COMING TOGETHER, or merely standing near each other?
+///
+/// That distinction is the whole point, and getting it wrong made the original
+/// crowding rule useless. Counting how many people are within a radius measures
+/// DENSITY, and density is normal — nine people near each other on a walkway at
+/// 5 p.m. is a Tuesday. It fired constantly on ordinary busy scenes.
+///
+/// What matters is CONVERGENCE: several people closing on the same point at
+/// once. That is a fight forming, or people surrounding somebody. A queue, a
+/// bus stop and a packed corridor are all dense, and none of them are
+/// converging.
+///
+/// Measured as the group's mean distance from its own centre, now versus
+/// `window_s` ago. Shrinking means closing in.
+[[nodiscard]] ConvergenceInfo detect_convergence(
+    const std::vector<const Track*>& group, double window_s);
+
+// ---------------------------------------------------------------------------
 // Falls
 // ---------------------------------------------------------------------------
 

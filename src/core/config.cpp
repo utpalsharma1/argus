@@ -161,6 +161,8 @@ void parse(const json& j, RulesConfig& c) {
     read(j, "approach_closing_speed_mps",   c.approach_closing_speed_mps);
     read(j, "approach_trigger_distance_m",  c.approach_trigger_distance_m);
     read(j, "approach_min_closing_m",       c.approach_min_closing_m);
+    read(j, "approach_max_closing_mps",     c.approach_max_closing_mps);
+    read(j, "approach_min_track_age_s",     c.approach_min_track_age_s);
 
     read(j, "fall_enabled",             c.fall_enabled);
     read(j, "fall_drop_m",              c.fall_drop_m);
@@ -175,6 +177,9 @@ void parse(const json& j, RulesConfig& c) {
     read(j, "crowd_enabled",    c.crowd_enabled);
     read(j, "crowd_min_people", c.crowd_min_people);
     read(j, "crowd_radius_m",   c.crowd_radius_m);
+    read(j, "crowd_window_s",        c.crowd_window_s);
+    read(j, "crowd_convergence_mps", c.crowd_convergence_mps);
+    read(j, "crowd_min_shrink_m",    c.crowd_min_shrink_m);
 
     read(j, "erratic_enabled",       c.erratic_enabled);
     read(j, "erratic_limb_speed_mps", c.erratic_limb_speed_mps);
@@ -361,6 +366,8 @@ json dump(const RulesConfig& c) {
                 {"approach_closing_speed_mps", c.approach_closing_speed_mps},
                 {"approach_trigger_distance_m", c.approach_trigger_distance_m},
                 {"approach_min_closing_m", c.approach_min_closing_m},
+                {"approach_max_closing_mps", c.approach_max_closing_mps},
+                {"approach_min_track_age_s", c.approach_min_track_age_s},
                 {"fall_enabled", c.fall_enabled},
                 {"fall_drop_m", c.fall_drop_m},
                 {"fall_window_s", c.fall_window_s},
@@ -372,6 +379,9 @@ json dump(const RulesConfig& c) {
                 {"crowd_enabled", c.crowd_enabled},
                 {"crowd_min_people", c.crowd_min_people},
                 {"crowd_radius_m", c.crowd_radius_m},
+                {"crowd_window_s", c.crowd_window_s},
+                {"crowd_convergence_mps", c.crowd_convergence_mps},
+                {"crowd_min_shrink_m", c.crowd_min_shrink_m},
                 {"erratic_enabled", c.erratic_enabled},
                 {"erratic_limb_speed_mps", c.erratic_limb_speed_mps},
                 {"erratic_window_s", c.erratic_window_s},

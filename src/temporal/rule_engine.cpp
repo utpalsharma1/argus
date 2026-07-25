@@ -370,6 +370,15 @@ void RuleEngine::rule_approach(const track::Track& a, const track::Track& b,
         return;
     }
 
+    // A track only a few frames old has no reliable history to difference
+    // against. Using it produces enormous phantom closing speeds — this is
+    // where the 7 m/s readings on test footage came from, and they were pure
+    // tracking artifact.
+    if (a.lifetime_s(now) < cfg_.approach_min_track_age_s ||
+        b.lifetime_s(now) < cfg_.approach_min_track_age_s) {
+        return;
+    }
+
     // Both directions share one refractory slot, keyed on the mover.
     const ApproachInfo info = approach_between(a, b, 2.0);
     if (!info.valid) {
@@ -383,6 +392,14 @@ void RuleEngine::rule_approach(const track::Track& a, const track::Track& b,
         return;
     }
     if (info.distance_closed_m < cfg_.approach_min_closing_m) {
+        return;
+    }
+
+    // Physically implausible: two people cannot converge this fast in a scene
+    // like this, so the measurement is wrong rather than alarming. Almost
+    // always means the tracker briefly swapped two identities.
+    if (info.closing_speed_mps > cfg_.approach_max_closing_mps) {
+        metrics::counter("temporal.approach_rejected_implausible").inc();
         return;
     }
 
@@ -474,8 +491,15 @@ void RuleEngine::rule_crowding(const std::vector<const track::Track*>& tracks,
         return;
     }
 
-    // For each person, count how many others are within the crowd radius. If
-    // any cluster is large enough, that is a convergence.
+    // Find the cluster around each person, then ask whether that cluster is
+    // CLOSING IN — not merely whether it exists.
+    //
+    // The original version of this rule fired on density alone, and it was
+    // useless: it went off on every busy corridor, queue and bus stop, because
+    // "several people near each other" describes ordinary life. It produced a
+    // MEDIUM alert on test footage of two friends hugging on a walkway.
+    //
+    // Density is the pre-filter. Convergence is the signal.
     for (const auto* centre : tracks) {
         if (centre->cls() != ObjectClass::Person) {
             continue;
@@ -484,34 +508,58 @@ void RuleEngine::rule_crowding(const std::vector<const track::Track*>& tracks,
         if (!gc) {
             continue;
         }
+        if (in_refractory(centre->id(), SignalType::Crowding, now)) {
+            continue;
+        }
 
-        int nearby = 1;  // count self
+        // --- Step 1: who is nearby? (cheap, rejects most frames) -----------
+        std::vector<const track::Track*> cluster{centre};
         for (const auto* other : tracks) {
             if (other == centre || other->cls() != ObjectClass::Person) {
                 continue;
             }
             const auto go = other->ground();
             if (go && gc->distance_to(*go) <= cfg_.crowd_radius_m) {
-                ++nearby;
+                cluster.push_back(other);
             }
         }
 
-        if (nearby >= cfg_.crowd_min_people &&
-            !in_refractory(centre->id(), SignalType::Crowding, now)) {
-            Signal s;
-            s.type     = SignalType::Crowding;
-            s.subject  = centre->id();
-            s.at       = now;
-            s.strength = static_cast<float>(
-                ramp(nearby, cfg_.crowd_min_people - 1,
-                     cfg_.crowd_min_people * 2));
-            s.detail = std::to_string(nearby) + " people within " +
-                       fmt1(cfg_.crowd_radius_m) + " m";
-
-            out.push_back(std::move(s));
-            mark_fired(centre->id(), SignalType::Crowding, now);
-            return;  // one crowding signal per frame is sufficient
+        if (static_cast<int>(cluster.size()) < cfg_.crowd_min_people) {
+            continue;
         }
+
+        // --- Step 2: is it tightening? (the actual test) -------------------
+        const ConvergenceInfo conv = detect_convergence(cluster, cfg_.crowd_window_s);
+        if (!conv.valid) {
+            continue;
+        }
+
+        // Both conditions, deliberately. The rate test alone would fire on a
+        // brief shuffle; the total test alone would fire on a group that
+        // drifted together slowly over a minute. Together they mean "several
+        // people converged on one point, quickly".
+        const bool fast_enough  = conv.mean_inward_speed_mps >= cfg_.crowd_convergence_mps;
+        const bool enough_total = conv.shrink_m >= cfg_.crowd_min_shrink_m;
+
+        if (!fast_enough || !enough_total) {
+            continue;
+        }
+
+        Signal s;
+        s.type     = SignalType::Crowding;
+        s.subject  = centre->id();
+        s.at       = now;
+        s.strength = static_cast<float>(
+            ramp(conv.mean_inward_speed_mps, cfg_.crowd_convergence_mps,
+                 cfg_.crowd_convergence_mps * 4.0));
+        s.detail = std::to_string(conv.people) + " people converged from " +
+                   fmt1(conv.spread_before_m) + " m to " +
+                   fmt1(conv.spread_now_m) + " m in " +
+                   fmt1(cfg_.crowd_window_s) + " s";
+
+        out.push_back(std::move(s));
+        mark_fired(centre->id(), SignalType::Crowding, now);
+        return;  // one crowding signal per frame is sufficient
     }
 }
 
