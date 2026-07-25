@@ -72,7 +72,13 @@ void Track::update(const Detection& det, TimePoint now,
     obs.at   = now;
     obs.box  = kf_.box();          // filtered, not raw — this is the smoothed estimate
     obs.feet = obs.box.feet();
-    obs.ground = ground.to_ground(obs.feet);
+
+    // to_ground_best, NOT to_ground. On an uncalibrated camera the homography
+    // does not exist, and returning nothing here silently disables every rule
+    // that compares two people's positions — approach, tailgating, crowding,
+    // loitering. They do not degrade, they simply never fire, with no error
+    // anywhere. The pinhole fallback is much less accurate but keeps them alive.
+    obs.ground = ground.to_ground_best(obs.feet, obs.box.h);
 
     // ---- Speed ------------------------------------------------------------
     // The Kalman filter already gives velocity in pixels per second. Convert to

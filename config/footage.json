@@ -1,0 +1,154 @@
+{
+  "_comment": [
+    "Runs the three test clips in data/test_footage/ side by side.",
+    "",
+    "    ./build/bin/argus -c config/footage.json --viewer",
+    "",
+    "Thresholds are LOWERED from site defaults because these clips are 10",
+    "seconds long and the camera is uncalibrated, so distances come from the",
+    "height fallback rather than a homography. Treat any m/s figure here as",
+    "indicative. Do not quote numbers measured with this config."
+  ],
+
+  "system": {
+    "log_level": "info",
+    "inference_workers": 2,
+    "inference_threads": 2,
+    "stats_interval_s": 12
+  },
+
+  "motion": {
+    "enabled": true,
+    "width": 160,
+    "height": 90,
+    "pixel_threshold": 18,
+    "min_area_fraction": 0.0008,
+    "forced_interval_s": 2.0,
+    "background_learning_rate": 0.02
+  },
+
+  "detector": {
+    "model_path": "models/yolov8n.onnx",
+    "input_size": 416,
+    "confidence_threshold": 0.30,
+    "nms_iou_threshold": 0.45,
+    "classes_of_interest": [0],
+    "max_detections": 100
+  },
+
+  "pose": {
+    "enabled": true,
+    "model_path": "models/yolov8n-pose.onnx",
+    "input_size": 256,
+    "keypoint_threshold": 0.30,
+    "min_people_in_frame": 1,
+    "trigger_proximity_m": 5.0,
+    "min_person_height_px": 60.0
+  },
+
+  "tracker": {
+    "iou_match_threshold": 0.22,
+    "max_age_frames": 24,
+    "min_hits": 3
+  },
+
+  "rules": {
+    "running_enabled": true,
+    "running_speed_mps": 2.2,
+    "running_sustain_s": 0.4,
+
+    "approach_enabled": true,
+    "approach_closing_speed_mps": 1.2,
+    "approach_trigger_distance_m": 8.0,
+    "approach_min_closing_m": 1.0,
+
+    "fall_enabled": true,
+    "fall_drop_m": 0.5,
+    "fall_window_s": 0.8,
+    "fall_stillness_s": 1.2,
+    "fall_stillness_speed_mps": 0.3,
+
+    "loiter_enabled": true,
+    "loiter_radius_m": 3.0,
+    "loiter_duration_s": 6.0,
+
+    "crowd_enabled": true,
+    "crowd_min_people": 4,
+    "crowd_radius_m": 3.0,
+
+    "erratic_enabled": true,
+    "erratic_limb_speed_mps": 2.0,
+    "erratic_window_s": 1.5,
+    "erratic_min_reversals": 3,
+
+    "tailgate_enabled": true,
+    "tailgate_distance_m": 1.5,
+    "tailgate_duration_s": 2.5,
+
+    "velocity_smoothing_alpha": 0.4,
+    "history_window_s": 10.0
+  },
+
+  "audio": { "enabled": true, "noise_floor_dbfs": -50.0 },
+
+  "fusion": {
+    "raise_threshold": 0.50,
+    "clear_threshold": 0.28,
+    "raise_sustain_s": 0.4,
+    "cooldown_s": 12.0,
+    "evidence_half_life_s": 5.0,
+    "night_multiplier": 1.0,
+    "isolation_multiplier": 1.2,
+    "isolation_max_people": 2,
+    "crowd_damping": 0.75,
+    "crowd_damping_min_people": 6
+  },
+
+  "alert": {
+    "console_enabled": true,
+    "telegram_enabled": false,
+    "clips_enabled": true,
+    "clip_directory": "clips",
+    "preroll_s": 6.0,
+    "min_severity": "low"
+  },
+
+  "streams": [
+    {
+      "id": 0,
+      "name": "walking",
+      "url": "data/test_footage/walking.mp4",
+      "enabled": true,
+      "target_fps": 12,
+      "analysis_width": 640,
+      "audio_enabled": true,
+      "realtime_file_playback": true,
+      "ground_plane": { "enabled": false, "assumed_person_height_m": 1.70 },
+      "zones": []
+    },
+    {
+      "id": 1,
+      "name": "approach",
+      "url": "data/test_footage/approach.mp4",
+      "enabled": true,
+      "target_fps": 12,
+      "analysis_width": 640,
+      "audio_enabled": true,
+      "realtime_file_playback": true,
+      "ground_plane": { "enabled": false, "assumed_person_height_m": 1.70 },
+      "zones": []
+    },
+    {
+      "id": 2,
+      "name": "hug",
+      "url": "data/test_footage/hug.mp4",
+      "enabled": true,
+      "target_fps": 12,
+      "analysis_width": 640,
+      "audio_enabled": true,
+      "realtime_file_playback": true,
+      "ground_plane": { "enabled": false, "assumed_person_height_m": 1.70 },
+      "zones": []
+    }
+  ]
+}

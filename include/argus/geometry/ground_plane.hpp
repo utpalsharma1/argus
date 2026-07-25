@@ -97,6 +97,40 @@ public:
     [[nodiscard]] double pixel_speed_to_mps(PixelPoint at, double speed_px_s,
                                             float box_height_px) const;
 
+    /// Tell the fallback estimator how big the frames are. Called by the stream
+    /// worker once the video dimensions are known.
+    void set_image_size(int width, int height);
+
+    /// Position estimate WITHOUT a homography, from a person's bounding box.
+    ///
+    /// A pinhole camera model with two assumptions: people are
+    /// `assumed_person_height_m` tall, and the lens has a typical CCTV field of
+    /// view. A person's height in pixels then gives their distance:
+    ///
+    ///     depth_m = focal_px * real_height_m / box_height_px
+    ///
+    /// and the horizontal offset follows from where they sit in frame.
+    ///
+    /// THIS EXISTS BECAUSE THE ALTERNATIVE WAS SILENT FAILURE. Without it,
+    /// `to_ground()` returns nothing on an uncalibrated camera, so every rule
+    /// that compares two people's positions — rapid approach, tailgating,
+    /// crowding, loitering — never fires. Not "fires less accurately": never
+    /// fires, with no error anywhere. The system looks like it is working.
+    ///
+    /// Absolute accuracy is poor: a tall person reads as nearer than they are,
+    /// a crouching one as much further. But the pairwise rules care about
+    /// distances *changing*, and the bias is roughly constant per person, so
+    /// relative measurements survive far better than absolute ones.
+    ///
+    /// Always prefer a real calibration. See ADR-0009.
+    [[nodiscard]] std::optional<GroundPoint> estimate_ground(
+        PixelPoint feet, float box_height_px) const;
+
+    /// Homography when calibrated, pinhole estimate otherwise. This is what the
+    /// tracker calls — it should not have to know which is in use.
+    [[nodiscard]] std::optional<GroundPoint> to_ground_best(
+        PixelPoint feet, float box_height_px) const;
+
     /// Root-mean-square reprojection error over the calibration points, in
     /// metres. This is the honest quality measure for a calibration: it says
     /// how far the fitted homography misses the points it was given.
@@ -120,6 +154,11 @@ private:
 
     bool   calibrated_{false};
     double rms_error_m_{0.0};
+
+    // Frame geometry, used only by the uncalibrated fallback.
+    int    image_width_{0};
+    int    image_height_{0};
+    double focal_px_{0.0};   ///< derived from an assumed field of view
 };
 
 }  // namespace argus::geometry

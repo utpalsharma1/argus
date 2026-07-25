@@ -17,6 +17,8 @@ constexpr const char* kMod = "geometry";
 /// completely wrong answer, which is worse than admitting we do not know.
 constexpr double kMinHomogeneousW = 1e-7;
 
+constexpr double kPi = 3.14159265358979323846;
+
 }  // namespace
 
 GroundPlane::GroundPlane(GroundPlaneConfig cfg) : cfg_{std::move(cfg)} {
@@ -197,6 +199,76 @@ std::optional<double> GroundPlane::distance_m(PixelPoint a, PixelPoint b) const 
         return std::nullopt;
     }
     return ga->distance_to(*gb);
+}
+
+void GroundPlane::set_image_size(int width, int height) {
+    if (width <= 0 || height <= 0) {
+        return;
+    }
+    image_width_  = width;
+    image_height_ = height;
+
+    // Assume a 70-degree horizontal field of view. That is typical for fixed
+    // CCTV: wide enough to cover a corridor, not so wide that it is a fisheye.
+    //
+    //     focal_px = (width / 2) / tan(hfov / 2)
+    //
+    // This is a guess, and it is the largest single source of error in the
+    // uncalibrated path. It is also why the honest answer to "how accurate are
+    // these distances?" is "calibrate the camera".
+    constexpr double kAssumedHfovDeg = 70.0;
+    const double half_fov_rad = (kAssumedHfovDeg * 0.5) * kPi / 180.0;
+    focal_px_ = (static_cast<double>(width) * 0.5) / std::tan(half_fov_rad);
+
+    if (!calibrated_) {
+        LOG_INFO(kMod, "uncalibrated fallback active: " << width << "x" << height
+                       << ", assumed " << kAssumedHfovDeg << " deg HFOV -> focal "
+                       << focal_px_ << " px");
+    }
+}
+
+std::optional<GroundPoint> GroundPlane::estimate_ground(
+    PixelPoint feet, float box_height_px) const {
+    if (focal_px_ <= 0.0 || box_height_px <= 4.0F) {
+        return std::nullopt;
+    }
+
+    // Similar triangles. A person of known real height H spanning h pixels sits
+    // at distance:  depth = focal_px * H / h
+    //
+    // The taller they appear, the nearer they are — the same cue your own eyes
+    // use, and the reason a photograph of a road looks like it narrows.
+    const double depth_m =
+        focal_px_ * cfg_.assumed_person_height_m / static_cast<double>(box_height_px);
+
+    if (!std::isfinite(depth_m) || depth_m <= 0.1 ||
+        depth_m > cfg_.max_valid_distance_m) {
+        return std::nullopt;
+    }
+
+    // Horizontal offset from the optical axis, scaled by depth. A person the
+    // same number of pixels off-centre is physically further off-centre the
+    // further away they are.
+    const double dx_px    = static_cast<double>(feet.x) -
+                            static_cast<double>(image_width_) * 0.5;
+    const double lateral_m = dx_px * depth_m / focal_px_;
+
+    // x = left/right across the scene, y = away from the camera. Same
+    // convention the homography path uses, so downstream code is identical.
+    return GroundPoint{lateral_m, depth_m};
+}
+
+std::optional<GroundPoint> GroundPlane::to_ground_best(
+    PixelPoint feet, float box_height_px) const {
+    if (calibrated_) {
+        if (const auto exact = to_ground(feet)) {
+            return exact;
+        }
+        // Calibrated but this particular point is past the horizon or too far.
+        // Fall through rather than return nothing — a rough answer beats a
+        // silently dead rule.
+    }
+    return estimate_ground(feet, box_height_px);
 }
 
 double GroundPlane::metres_per_pixel_from_height(float box_height_px) const {

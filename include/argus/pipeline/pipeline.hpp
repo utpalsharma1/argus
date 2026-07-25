@@ -183,6 +183,10 @@ private:
 
     std::atomic<std::uint64_t> frames_in_{0};
     std::atomic<std::uint64_t> frames_analysed_{0};
+
+    /// The ground plane's uncalibrated fallback needs the ANALYSIS frame size,
+    /// which is only known once a real frame arrives.
+    bool image_size_known_{false};
 };
 
 // ---------------------------------------------------------------------------

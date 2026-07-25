@@ -221,6 +221,14 @@ void StreamWorker::process(const Frame& frame) {
 
     frames_analysed_.fetch_add(1, std::memory_order_relaxed);
 
+    // The uncalibrated ground-plane fallback works in ANALYSIS-frame
+    // coordinates, not source coordinates, so it has to wait for a real frame
+    // rather than reading the codec header.
+    if (!image_size_known_) {
+        ground_.set_image_size(frame.width(), frame.height());
+        image_size_known_ = true;
+    }
+
     // ---- Cascade rung 1: did anything move? -------------------------------
     const auto motion = motion_.check(frame);
 
