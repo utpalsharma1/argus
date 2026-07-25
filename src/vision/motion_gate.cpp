@@ -25,20 +25,34 @@ MotionGate::Result MotionGate::check(const Frame& frame) {
     metrics::ScopedTimer timer{metrics::histogram("vision.motion_gate")};
 
     // Shrink hard. We only need to know *whether* something moved, not what it
-    // was, so 160x90 is plenty — and it makes every subsequent operation
-    // roughly 60x cheaper than working at 720p. INTER_AREA is the correct
-    // interpolation for downscaling: it averages the pixels being merged rather
-    // than sampling one of them, which suppresses aliasing that would otherwise
-    // read as false motion.
-    cv::resize(frame.bgr, small_, cv::Size{cfg_.width, cfg_.height}, 0, 0,
-               cv::INTER_AREA);
-    cv::cvtColor(small_, gray_, cv::COLOR_BGR2GRAY);
+    // was, so 160x90 is plenty.
+    //
+    // ORDER MATTERS HERE, and getting it wrong cost 4x.
+    //
+    // The obvious order is resize-then-greyscale. That converts all three
+    // colour channels of a full-size frame through the interpolator, then
+    // throws two of them away. Doing greyscale FIRST means the expensive
+    // resize operates on one channel instead of three.
+    //
+    // INTER_AREA is the correct interpolation for large downscales — it
+    // averages the pixels being merged rather than sampling one of them, which
+    // suppresses the aliasing that would otherwise read as false motion. It is
+    // also the most expensive option, which is exactly why it must not be run
+    // on three channels.
+    {
+        metrics::ScopedTimer t{metrics::histogram("vision.motion_gate.shrink")};
+        cv::cvtColor(frame.bgr, gray_full_, cv::COLOR_BGR2GRAY);
+        cv::resize(gray_full_, gray_, cv::Size{cfg_.width, cfg_.height}, 0, 0,
+                   cv::INTER_AREA);
+    }
 
-    // A light blur removes sensor noise, which at night can otherwise flicker
-    // enough pixels to look like a person.
-    cv::GaussianBlur(gray_, gray_, cv::Size{5, 5}, 0);
-
-    gray_.convertTo(gray32_, CV_32F);
+    {
+        metrics::ScopedTimer t{metrics::histogram("vision.motion_gate.blur")};
+        // A light blur removes sensor noise, which at night can otherwise
+        // flicker enough pixels to look like a person.
+        cv::GaussianBlur(gray_, gray_, cv::Size{5, 5}, 0);
+        gray_.convertTo(gray32_, CV_32F);
+    }
 
     if (!initialised_) {
         gray32_.copyTo(background_);
@@ -48,6 +62,8 @@ MotionGate::Result MotionGate::check(const Frame& frame) {
         result.forced = true;
         return result;  // first frame: nothing to compare against
     }
+
+    metrics::ScopedTimer diff_timer{metrics::histogram("vision.motion_gate.diff")};
 
     // |current - background|
     cv::absdiff(gray32_, background_, diff_);

@@ -67,7 +67,7 @@ private:
     MotionGateConfig cfg_;
 
     cv::Mat background_;   ///< CV_32FC1 running average
-    cv::Mat small_;        ///< scratch buffers, reused to avoid per-frame alloc
+    cv::Mat gray_full_;    ///< scratch buffers, reused to avoid per-frame alloc
     cv::Mat gray_;
     cv::Mat gray32_;
     cv::Mat diff_;

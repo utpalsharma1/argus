@@ -118,27 +118,61 @@ void run_micro(const Config& cfg) {
     const cv::Mat frame = synthetic_frame(1280, 720, 42);
 
     // ---- Motion gate -------------------------------------------------------
+    //
+    // Measured at TWO input resolutions, because the answer depends entirely on
+    // which one you use and it is easy to quote the wrong one.
+    //
+    // In the real pipeline the gate never sees a full-resolution frame: the
+    // ingest layer has already downscaled to `analysis_width` before anything
+    // downstream runs. So 640x360 is the honest operational number. The
+    // 1280x720 figure is what you would pay with `analysis_width` disabled, and
+    // it is worth printing because the gap between them is the value of that
+    // one config setting, stated as a measurement.
     {
-        vision::MotionGate gate{cfg.motion};
-        Frame f;
-        f.bgr = frame;
+        struct Case {
+            const char* label;
+            int         w;
+            int         h;
+        };
+        const Case cases[] = {{"motion gate @640x360 ", 640, 360},
+                              {"motion gate @1280x720", 1280, 720}};
 
-        for (int i = 0; i < kWarmup; ++i) {
-            f.captured_at = Clock::now();
-            (void)gate.check(f);
+        for (const auto& c : cases) {
+            const cv::Mat input = synthetic_frame(c.w, c.h, 42);
+
+            vision::MotionGate gate{cfg.motion};
+            Frame f;
+            f.bgr = input;
+
+            for (int i = 0; i < kWarmup; ++i) {
+                f.captured_at = Clock::now();
+                (void)gate.check(f);
+            }
+
+            std::vector<double> times;
+            for (int i = 0; i < kIters * 4; ++i) {
+                f.captured_at = Clock::now();
+                const auto t0 = Clock::now();
+                (void)gate.check(f);
+                times.push_back(ms_since(t0));
+            }
+            std::sort(times.begin(), times.end());
+
+            std::cout << "  " << c.label << "  " << fmt(times[times.size() / 2], 3)
+                      << " ms median   (-> " << cfg.motion.width << "x"
+                      << cfg.motion.height << ")\n";
         }
 
-        std::vector<double> times;
-        for (int i = 0; i < kIters * 4; ++i) {
-            f.captured_at = Clock::now();
-            const auto t0 = Clock::now();
-            (void)gate.check(f);
-            times.push_back(ms_since(t0));
+        // Per-stage breakdown, so a regression here is immediately localised.
+        for (const char* stage : {"vision.motion_gate.shrink",
+                                  "vision.motion_gate.blur",
+                                  "vision.motion_gate.diff"}) {
+            const auto s = metrics::histogram(stage).snapshot();
+            if (s.count > 0) {
+                std::cout << "      " << std::left << std::setw(30) << stage
+                          << std::right << fmt(s.p50, 3) << " ms p50\n";
+            }
         }
-        std::sort(times.begin(), times.end());
-        std::cout << "  motion gate      "
-                  << fmt(times[times.size() / 2], 3) << " ms median   ("
-                  << cfg.motion.width << "x" << cfg.motion.height << ")\n";
     }
 
     // ---- Detector ----------------------------------------------------------
