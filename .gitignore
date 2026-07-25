@@ -35,3 +35,6 @@ Thumbs.db
 # Benchmark output
 bench/results/
 *.csv.out
+
+# Python venv used once for ONNX export
+.venv-export/
