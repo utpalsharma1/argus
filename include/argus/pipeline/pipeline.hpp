@@ -187,6 +187,19 @@ private:
     /// The ground plane's uncalibrated fallback needs the ANALYSIS frame size,
     /// which is only known once a real frame arrives.
     bool image_size_known_{false};
+
+    /// An alert whose clip cannot be written yet, because the footage after the
+    /// trigger has not happened.
+    struct PendingClip {
+        Alert     alert;
+        TimePoint write_at;   ///< when post-roll will have elapsed
+    };
+
+    /// Checked once per analysed frame. Kept small — one entry per alert in
+    /// flight, and the fusion cooldown bounds how many that can be.
+    std::vector<PendingClip> pending_clips_;
+
+    void flush_due_clips(TimePoint now);
 };
 
 // ---------------------------------------------------------------------------

@@ -320,6 +320,26 @@ enum class Severity : int {
 
 [[nodiscard]] const char* to_string(Severity s) noexcept;
 
+/// Alerts are delivered in two stages, and the reason is latency.
+///
+/// The clip must contain what happened AFTER the trigger — an alert clip that
+/// stops at the moment of the alert shows you the run-up and never the event,
+/// which is close to useless. But waiting for that footage before notifying
+/// anybody would delay the notification by the whole post-roll period.
+///
+/// So the notification goes out immediately with an annotated still, and the
+/// clip follows a few seconds later once the footage exists. The guard starts
+/// moving on the first message and has the video by the time they arrive.
+enum class AlertKind : int {
+    /// Fired the instant the threshold was crossed. Carries the snapshot and
+    /// the evidence; no clip yet.
+    Initial = 0,
+
+    /// Sent once post-roll has elapsed and the clip has been written. Carries
+    /// the clip path and nothing else new.
+    ClipFollowup,
+};
+
 /// The final output of the whole pipeline.
 struct Alert {
     StreamId    stream_id{0};
@@ -331,6 +351,7 @@ struct Alert {
     std::string summary;                 ///< one-line human description
     cv::Mat     snapshot;                ///< annotated still at the trigger moment
     std::string clip_path;               ///< filled in once the clip is written
+    AlertKind   kind{AlertKind::Initial};
 };
 
 }  // namespace argus

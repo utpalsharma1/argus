@@ -69,7 +69,8 @@
     "telegram_enabled": true,
     "clips_enabled": true,
     "clip_directory": "clips",
-    "preroll_s": 6.0,
+    "preroll_s": 5.0,
+    "postroll_s": 5.0,
     "min_severity": "low"
   },
 

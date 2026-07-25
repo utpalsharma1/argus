@@ -18,6 +18,14 @@ constexpr const char* kMod = "alert";
 // ConsoleSink
 // ---------------------------------------------------------------------------
 void ConsoleSink::deliver(const Alert& alert) {
+    // The follow-up carries only the clip. Reprinting the whole banner would
+    // read as a second, separate incident.
+    if (alert.kind == AlertKind::ClipFollowup) {
+        std::cout << "   clip ready (camera " << alert.stream_id << "): "
+                  << alert.clip_path << "\n" << std::flush;
+        return;
+    }
+
     const std::time_t t = WallClock::to_time_t(alert.wall_time);
     std::tm tm_buf{};
 #if defined(_WIN32)

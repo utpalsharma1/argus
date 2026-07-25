@@ -76,7 +76,10 @@ StreamWorker::StreamWorker(StreamConfig cfg, const Config& global,
       tracker_{global.tracker},
       rules_{global.rules},
       fusion_{global.fusion, cfg_.id},
-      preroll_{global.alert.preroll_s, 25.0},
+      // Sized for pre-roll AND post-roll. The buffer has to still contain the
+      // pre-trigger footage at the moment we write, which is postroll_s after
+      // the alert — so it must span both.
+      preroll_{global.alert.preroll_s + global.alert.postroll_s, 25.0},
       clips_{global.alert},
       // Deliberately shallow. Holding many frames only means analysing older
       // ones; under overload we want the newest frame, not a longer backlog.
@@ -308,6 +311,12 @@ void StreamWorker::process(const Frame& frame) {
         handle_alert(std::move(*alert), frame);
     }
 
+    // Clips queued by earlier alerts become writable once their post-roll has
+    // elapsed. Checked here rather than on a timer thread — this loop already
+    // runs every analysed frame, and the check is a comparison against an empty
+    // vector in the overwhelmingly common case.
+    flush_due_clips(frame.captured_at);
+
     // End-to-end latency: how old the frame is by the time we have finished
     // deciding about it. This is THE number that matters, and it is measured
     // rather than estimated.
@@ -321,20 +330,92 @@ void StreamWorker::handle_alert(Alert alert, const Frame& frame) {
     // The annotated frame at the trigger moment, so the notification shows what
     // fired rather than a bare picture.
     alert.snapshot = render_overlay(frame);
+    alert.kind     = AlertKind::Initial;
 
-    if (global_.alert.clips_enabled &&
+    const bool want_clip =
+        global_.alert.clips_enabled &&
         static_cast<int>(alert.severity) >=
-            static_cast<int>(global_.alert.min_severity)) {
-        const auto packets = preroll_.snapshot_playable();
-        if (!packets.empty() && codec_.valid) {
-            const std::string path = clips_.make_path(alert, cfg_.name);
-            if (clips_.write(packets, codec_, path)) {
-                alert.clip_path = path;
-            }
+            static_cast<int>(global_.alert.min_severity);
+
+    // ---- Notify NOW --------------------------------------------------------
+    // Deliberately before the clip exists. The guard should start moving on the
+    // strength of the snapshot and the evidence; waiting for post-roll footage
+    // would delay every notification by the full post-roll period.
+    bus_.publish(alert);
+
+    if (!want_clip || global_.alert.postroll_s <= 0.0) {
+        // No post-roll wanted: the pre-roll buffer already holds everything, so
+        // write immediately and follow up.
+        if (want_clip) {
+            PendingClip pc;
+            pc.alert    = std::move(alert);
+            pc.write_at = frame.captured_at;
+            pending_clips_.push_back(std::move(pc));
         }
+        return;
     }
 
-    bus_.publish(std::move(alert));
+    // ---- Queue the clip for later -----------------------------------------
+    //
+    // THE BUG THIS FIXES: the clip used to be written the instant the alert
+    // fired, so it ended exactly at the trigger. You saw the two people walking
+    // separately and the beginning of the approach — and then it stopped, right
+    // before the part that actually mattered. An alert clip that omits the
+    // event is close to useless.
+    //
+    // The pre-roll ring buffer keeps running regardless, so by the time this
+    // deadline passes it holds pre-roll AND post-roll around the trigger.
+    PendingClip pc;
+    pc.alert = std::move(alert);
+    pc.write_at =
+        frame.captured_at + std::chrono::duration_cast<Clock::duration>(
+                                std::chrono::duration<double>{global_.alert.postroll_s});
+
+    pending_clips_.push_back(std::move(pc));
+
+    LOG_DEBUG(kMod, "[" << cfg_.name << "] clip queued, writing in "
+                        << global_.alert.postroll_s << "s");
+}
+
+void StreamWorker::flush_due_clips(TimePoint now) {
+    if (pending_clips_.empty()) {
+        return;
+    }
+
+    for (auto it = pending_clips_.begin(); it != pending_clips_.end();) {
+        if (now < it->write_at) {
+            ++it;
+            continue;
+        }
+
+        Alert& a = it->alert;
+
+        // Snapshot the buffer NOW. It contains the seconds before the trigger
+        // and the seconds after, because it never stopped recording.
+        const auto packets = preroll_.snapshot_playable();
+
+        if (!packets.empty() && codec_.valid) {
+            const std::string path = clips_.make_path(a, cfg_.name);
+            if (clips_.write(packets, codec_, path)) {
+                Alert followup;
+                followup.stream_id = a.stream_id;
+                followup.severity  = a.severity;
+                followup.score     = a.score;
+                followup.raised_at = a.raised_at;
+                followup.wall_time = a.wall_time;
+                followup.summary   = a.summary;
+                followup.clip_path = path;
+                followup.kind      = AlertKind::ClipFollowup;
+
+                bus_.publish(std::move(followup));
+            }
+        } else {
+            LOG_WARN(kMod, "[" << cfg_.name
+                               << "] no playable footage for the queued clip");
+        }
+
+        it = pending_clips_.erase(it);
+    }
 }
 
 // ---------------------------------------------------------------------------

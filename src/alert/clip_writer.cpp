@@ -50,7 +50,10 @@ void PreRollBuffer::push(ingest::EncodedPacket packet) {
 std::vector<ingest::EncodedPacket> PreRollBuffer::snapshot_playable() const {
     // Rewind to the last keyframe. Starting anywhere else produces a file that
     // opens, reports the right duration, and renders grey mush.
-    auto packets = buffer_.snapshot_from_last_boundary(
+    // The EARLIEST keyframe, so the clip spans as much of the buffer as it
+    // legally can. Taking the most recent one also produces a playable file,
+    // but a very short one — it discards the run-up the buffer exists to hold.
+    auto packets = buffer_.snapshot_from_first_boundary(
         [](const ingest::EncodedPacket& p) { return p.keyframe; });
 
     if (packets.empty()) {

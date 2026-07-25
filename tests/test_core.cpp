@@ -89,23 +89,46 @@ TEST("ring buffer: memory is bounded no matter how much is pushed") {
     CHECK_EQ(*rb.oldest(), 99990);
 }
 
-TEST("ring buffer: snapshot from last boundary trims to the keyframe") {
-    // This is exactly the pre-roll clip case: a clip must start at a keyframe
-    // or it renders as grey mush.
+TEST("ring buffer: clip starts at the EARLIEST keyframe, keeping maximum span") {
+    // Exactly the pre-roll clip case, and the scene of a real bug.
+    //
+    // A clip must start at a keyframe or it renders as grey mush. The first
+    // version satisfied that by taking the MOST RECENT keyframe — which played
+    // correctly, and threw away nearly all the buffered footage. In production
+    // it turned a 14-second buffer into a 3.8-second clip that ended before the
+    // incident it was meant to show.
+    //
+    // Correct choice: the earliest keyframe. Still playable, maximum span.
     RingBufferMT<std::pair<int, bool>> rb{10};
-    rb.push({1, true});    // keyframe
+    rb.push({1, true});    // keyframe  <- the clip must start HERE
     rb.push({2, false});
     rb.push({3, false});
-    rb.push({4, true});    // keyframe
+    rb.push({4, true});    // keyframe  <- not here
     rb.push({5, false});
     rb.push({6, false});
 
-    const auto clip = rb.snapshot_from_last_boundary(
+    const auto clip = rb.snapshot_from_first_boundary(
         [](const std::pair<int, bool>& p) { return p.second; });
 
-    CHECK_EQ(clip.size(), std::size_t{3});
-    CHECK_EQ(clip[0].first, 4);
-    CHECK(clip[0].second);  // starts on a keyframe
+    CHECK_EQ(clip.size(), std::size_t{6});   // everything, not just the tail
+    CHECK_EQ(clip[0].first, 1);
+    CHECK(clip[0].second);                   // and it still starts on a keyframe
+}
+
+TEST("ring buffer: leading non-keyframes are discarded") {
+    // A rolling window usually begins mid-sequence. Those leading frames cannot
+    // be decoded and must be dropped, even though it costs some history.
+    RingBufferMT<std::pair<int, bool>> rb{10};
+    rb.push({1, false});   // mid-sequence, unusable
+    rb.push({2, false});
+    rb.push({3, true});    // first keyframe
+    rb.push({4, false});
+
+    const auto clip = rb.snapshot_from_first_boundary(
+        [](const std::pair<int, bool>& p) { return p.second; });
+
+    CHECK_EQ(clip.size(), std::size_t{2});
+    CHECK_EQ(clip[0].first, 3);
 }
 
 TEST("ring buffer: no boundary yields an empty clip rather than a broken one") {
@@ -113,7 +136,7 @@ TEST("ring buffer: no boundary yields an empty clip rather than a broken one") {
     rb.push({1, false});
     rb.push({2, false});
 
-    const auto clip = rb.snapshot_from_last_boundary(
+    const auto clip = rb.snapshot_from_first_boundary(
         [](const std::pair<int, bool>& p) { return p.second; });
 
     CHECK(clip.empty());

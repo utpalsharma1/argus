@@ -116,20 +116,31 @@ public:
         return buf_.snapshot();
     }
 
-    /// Snapshot, then drop everything before the last element for which
+    /// Snapshot, trimmed to begin at the EARLIEST element for which
     /// `is_boundary` is true.
     ///
-    /// This exists for one specific reason: compressed video can only be
-    /// decoded starting from a keyframe. If we hand a player a clip that begins
-    /// mid-sequence, it renders grey mush. So before exporting we rewind to the
-    /// most recent keyframe. Returns an empty vector if no boundary exists —
-    /// better to skip the clip than to emit an unplayable file.
+    /// Why a boundary at all: compressed video can only be decoded starting
+    /// from a keyframe, because most frames only describe the difference from
+    /// the one before. Hand a player a clip that starts mid-sequence and it
+    /// renders grey mush — with no error.
+    ///
+    /// Why the EARLIEST such element, and not the most recent: an earlier
+    /// version of this took the most recent keyframe, which is correct in the
+    /// narrow sense — the clip played — but discarded almost everything the
+    /// buffer was holding. With a one-second keyframe interval it turned
+    /// fourteen seconds of buffered footage into a three-second clip, throwing
+    /// away exactly the run-up the pre-roll buffer exists to capture.
+    ///
+    /// Starting at the earliest keyframe keeps the maximum playable span.
+    ///
+    /// Returns an empty vector when no boundary exists at all — better to skip
+    /// the clip than to emit an unplayable file.
     template <typename Predicate>
-    [[nodiscard]] std::vector<T> snapshot_from_last_boundary(Predicate is_boundary) const {
+    [[nodiscard]] std::vector<T> snapshot_from_first_boundary(Predicate is_boundary) const {
         std::vector<T> all = snapshot();
 
         std::size_t start = all.size();
-        for (std::size_t i = all.size(); i-- > 0;) {
+        for (std::size_t i = 0; i < all.size(); ++i) {
             if (is_boundary(all[i])) {
                 start = i;
                 break;

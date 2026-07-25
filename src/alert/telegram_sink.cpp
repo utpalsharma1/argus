@@ -304,6 +304,25 @@ bool TelegramSink::send_video(const std::string& caption,
 void TelegramSink::deliver(const Alert& alert) {
     metrics::ScopedTimer timer{metrics::histogram("alert.telegram")};
 
+    // ---- Follow-up: the clip, and nothing else ----------------------------
+    // The recipient already has the notification and the still. Repeating the
+    // whole message would read as a second, separate incident.
+    if (alert.kind == AlertKind::ClipFollowup) {
+        if (alert.clip_path.empty()) {
+            return;
+        }
+        const std::string caption =
+            "Clip \xE2\x80\x94 camera " + std::to_string(alert.stream_id) +
+            ", covering the seconds before AND after the trigger";
+
+        if (send_video(caption, alert.clip_path)) {
+            metrics::counter("alert.telegram_clip_sent").inc();
+        } else {
+            LOG_WARN(kMod, "clip upload failed for " << alert.clip_path);
+        }
+        return;
+    }
+
     const std::string text = format_alert_text(alert);
 
     // Send the snapshot with the text as its caption, so the guard sees the
@@ -321,17 +340,8 @@ void TelegramSink::deliver(const Alert& alert) {
         sent = send_message(text);
     }
 
-    // The clip follows separately: it takes longer to upload, and we would
-    // rather the guard have the picture and the reason immediately than wait
-    // for the video.
-    if (!alert.clip_path.empty()) {
-        const std::string caption = "Clip \xE2\x80\x94 camera " +
-                                    std::to_string(alert.stream_id) +
-                                    ", includes the seconds before the trigger";
-        if (!send_video(caption, alert.clip_path)) {
-            LOG_WARN(kMod, "clip upload failed for " << alert.clip_path);
-        }
-    }
+    // No clip is attached to an Initial alert by design — the footage after the
+    // trigger has not happened yet. It arrives as a ClipFollowup, handled above.
 
     if (sent) {
         metrics::counter("alert.telegram_sent").inc();
