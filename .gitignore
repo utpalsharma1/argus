@@ -39,3 +39,6 @@ bench/results/
 # Python venv used once for ONNX export
 .venv-export/
 docs/pdf/
+
+# Vendored dependency — fetched by scripts/fetch_onnxruntime.sh
+third_party/
