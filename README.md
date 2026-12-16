@@ -1,12 +1,27 @@
-# Argus
+# Argus — Real-Time Video Analytics
 
-**On-device multi-camera threat perception, in C++.**
+**CPU-first, on-device multi-camera event detection in C++20.**
 
-Argus turns cameras that record for later into cameras that call for help now —
-running on a cheap computer inside the building, without sending anyone's video
-anywhere.
+Argus is an MIT-licensed video analytics engine for developers and researchers building resource-efficient edge computer vision systems. It processes RTSP streams and local video, combines motion filtering, object detection, tracking, ground-plane geometry and audio evidence, and produces interpretable alerts with pre-event video clips.
 
----
+The goal is to make real-time video analytics practical on ordinary CPU hardware without requiring a dedicated GPU or cloud inference service.
+
+## Performance at a glance
+
+Recorded July 25, 2026 on an AMD Ryzen 5 7520U (4 physical cores), using ONNX Runtime on CPU under WSL2:
+
+| Measurement | Recorded result |
+|---|---:|
+| Motion gate at 640×360 | 0.44 ms median |
+| Detector at 416 px | 55.4 ms median |
+| Low-motion synthetic input, frames rejected by gate | ~95.5% |
+| Four low-motion streams | 11.9 fps/stream, 0% dropped |
+| Four low-motion streams, end-to-end p99 | 200 ms |
+| Two continuous-motion streams | 11.8 fps/stream, 0% dropped |
+
+These are throughput measurements from synthetic inputs, not evidence of detection accuracy or real-world deployment capacity. See [benchmark methodology and limitations](docs/BENCHMARKS.md), [raw idle results](bench_idle.json) and [raw busy results](bench_busy.json).
+
+**Start here:** [Quick start](#quick-start) · [Architecture](#architecture) · [Benchmarks](docs/BENCHMARKS.md) · [Contributing](CONTRIBUTING.md) · [Roadmap](docs/ROADMAP.md)
 
 ## The problem
 
@@ -33,9 +48,8 @@ and — hardest of all — knowing when to stay quiet.
 **It thinks in metres, not pixels.** A camera looks at the floor at an angle, so
 someone far away moves 5 pixels while someone close moves 50 — for the same real
 motion. Argus computes the camera's view of the floor (a homography) and works
-in real-world coordinates. That means a threshold like *"running is above
-3 m/s"* is true on every camera in the world, instead of needing hand-tuning per
-lens and mounting height. Point it at a new camera, click four points on the
+in real-world coordinates. A threshold such as *"running is above
+3 m/s"* can therefore be expressed in physical units across calibrated cameras, subject to calibration quality and floor-plane assumptions. Point it at a new camera, click four points on the
 floor, done.
 
 **It reasons about time.** A fall is not a pose, it is a sudden drop followed by
@@ -55,8 +69,7 @@ detection, then pose — means the expensive stages almost never run, because CC
 footage is boring over 90% of the time. Multiple cameras fit on a low-power
 laptop CPU with no GPU.
 
-**Nothing leaves the building.** No cloud, no per-camera subscription, and it
-keeps working when the internet drops. For a hostel, a hospital or a school,
+**Local processing by default.** No cloud inference or per-camera subscription is required. Local analysis can continue without internet access; optional Telegram and webhook alerts may transmit event data to external services. For a hostel, a hospital or a school,
 that is not a feature — it is the precondition for saying yes.
 
 ---
@@ -279,6 +292,10 @@ what the deployment target actually is.
 
 ---
 
+## Limitations and responsible use
+
+Argus is an experimental event-detection system, not a certified safety or emergency-response product. Alerts are signals for human review, not proof of wrongdoing. Detection accuracy has not yet been established on labelled real-world footage. Use only authorized camera streams, minimize retention, and review external alert destinations before enabling them.
+
 ## Licence
 
-MIT.
+[MIT](LICENSE) for the project code. Third-party models and dependencies retain their own licensing terms.
